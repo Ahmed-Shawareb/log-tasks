@@ -258,3 +258,29 @@ export async function deleteClient(actor: SessionUser, id: string, raw: unknown)
   return { ok: true, projects: c.projects.length, tasks };
 }
 
+// ───────────────────────────── personal → LOG ─────────────────────────────
+
+/**
+ * The owner turns personal clients into ordinary LOG clients: the client, its projects and every task under them
+ * become company work, visible to the team as usual, and the client dashboard carries the LOG brand again.
+ * One way only — company work is never made private afterwards. `clientId` omitted: all of the owner's personal clients.
+ */
+export async function moveToCompany(actor: SessionUser, clientId?: string) {
+  if (!actor.canOwnPrivateClients) throw forbidden("Only the owner of personal clients can move them to LOG.");
+  const clients = await db.client.findMany({ where: { privateOwnerId: actor.id, ...(clientId ? { id: clientId } : {}) }, select: { id: true, name: true } });
+  if (clientId && !clients.length) throw notFound("Personal client");
+  const ids = clients.map((c) => c.id);
+  const counts = await db.$transaction(async (tx) => {
+    const projects = await tx.project.updateMany({ where: { clientId: { in: ids }, privateOwnerId: { not: null } }, data: { privateOwnerId: null } });
+    // Tasks under those clients; when moving everything, also any private task left without a project.
+    const tasks = await tx.task.updateMany({
+      where: { privateOwnerId: actor.id, ...(clientId ? { project: { clientId: { in: ids } } } : {}) },
+      data: { privateOwnerId: null },
+    });
+    await tx.client.updateMany({ where: { id: { in: ids } }, data: { privateOwnerId: null } });
+    return { clients: ids.length, projects: projects.count, tasks: tasks.count };
+  });
+  for (const c of clients) await audit(actor, "client.moved_to_log", "Client", c.id, { after: { name: c.name } });
+  return counts;
+}
+

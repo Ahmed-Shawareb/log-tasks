@@ -22,6 +22,7 @@ export function ClientsClient() {
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState<ClientRow | null | "new">(null);
   const [archiving, setArchiving] = useState<ClientRow | null>(null);
+  const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState<ClientRow | null>(null);
   const [busy, setBusy] = useState(false);
   const { data, error, reload } = useFetch<ClientRow[]>(`/api/clients${qs({ q, status })}`);
@@ -31,6 +32,13 @@ export function ClientsClient() {
     <div className="space-y-5">
       <PageHeader eyebrow="Agency" title="Clients" subtitle={data ? `${data.length} client${data.length === 1 ? "" : "s"}` : "Loading…"}
         actions={canEdit() && <Button variant="primary" size="sm" onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> New client</Button>} />
+      {user.canOwnPrivateClients && (data ?? []).some((c) => c.privateOwnerId) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+          <Lock className="h-4 w-4 text-amber-400" />
+          <span className="flex-1 text-fg-2">You have {(data ?? []).filter((c) => c.privateOwnerId).length} personal client(s) only you can see. Move them to LOG to share them with the company like any other client.</span>
+          <Button size="sm" variant="primary" onClick={() => setMoving(true)}><Building2 className="h-4 w-4" /> Move all to LOG</Button>
+        </div>
+      )}
       <div className="glass flex flex-wrap gap-2 rounded-2xl p-2">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -82,6 +90,15 @@ export function ClientsClient() {
         onConfirm={async () => {
           try { const r = await api<{ projects: number; tasks: number }>(`/api/clients/${deleting!.id}`, { method: "DELETE", body: { confirm: deleting!.name } }); toast.success(`${deleting!.name} deleted`, { description: `${r.projects} project(s) and ${r.tasks} task(s) removed.` }); setDeleting(null); reload(); }
           catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); }
+        }} />
+      <ConfirmDialog open={moving} title="Move all personal clients to LOG?" confirmLabel="Move all to LOG" loading={busy}
+        body={<>Your personal clients, their projects and all their tasks become ordinary LOG work: admins and the team see them as usual, and the clients' dashboards show the LOG brand. This can't be made private again.</>}
+        onClose={() => setMoving(false)}
+        onConfirm={async () => {
+          setBusy(true);
+          try { const r = await api<{ clients: number; projects: number; tasks: number }>("/api/clients/move-to-log", { body: {} }); toast.success(`${r.clients} client(s) moved to LOG`, { description: `${r.projects} project(s) and ${r.tasks} task(s) are now company work.` }); setMoving(false); reload(); }
+          catch (e) { toast.error(e instanceof Error ? e.message : "Could not move them"); }
+          finally { setBusy(false); }
         }} />
       <ClientFormModal open={editing !== null} client={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} />
       <ConfirmDialog open={!!archiving} danger title="Archive client?" confirmLabel="Archive" loading={busy}

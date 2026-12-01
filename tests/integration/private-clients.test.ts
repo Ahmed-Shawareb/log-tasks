@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { hashPassword, toSessionUser } from "@/server/auth";
-import { createClient, createProject, getClient, getProject, listClients, listProjects } from "@/server/services/clients";
+import { createClient, createProject, getClient, getProject, listClients, listProjects, moveToCompany } from "@/server/services/clients";
 import { createTask, distributeTask, getTaskDetail, listTasks, updateTask } from "@/server/services/tasks";
 import { globalSearch, listAudit, workloadBoard } from "@/server/services/planning";
 import { dashboardData, resolveRange } from "@/server/services/analytics";
@@ -102,5 +102,19 @@ describe("personal (private) clients", () => {
       const r = await distributeTask(s.founder, parts.id, { allocations: [{ assigneeId: s.external.id, quantity: 1, dueAt: day(15) }] });
       expect(r.created.every((c) => c.privateOwnerId === s.founder.id)).toBe(true);
     }
+  });
+
+  it("the owner moves personal clients to LOG: everything becomes ordinary company work", async () => {
+    const s = await setup();
+    await expectError(moveToCompany(s.otherAdmin, s.client.id), "FORBIDDEN");
+    const r = await moveToCompany(s.founder, s.client.id);
+    expect(r).toMatchObject({ clients: 1, projects: 1, tasks: 3 });
+    expect((await getClient(s.otherAdmin, s.client.id)).id).toBe(s.client.id);
+    expect((await getProject(s.otherAdmin, s.project.id)).privateOwnerId).toBeNull();
+    expect((await listTasks(s.otherAdmin, { projectId: s.project.id, pageSize: 50 })).total).toBe(3);
+    expect((await listTasks(s.perfManager, { q: "Secret ads", pageSize: 50 })).items.map((t) => t.id)).toContain(s.forEmployee.id);
+    // ...and new work in it is company work too.
+    const later = await createTask(s.founder, { title: "After the move", projectId: s.project.id, assigneeId: s.founder.id });
+    expect(later.privateOwnerId).toBeNull();
   });
 });
