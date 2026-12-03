@@ -188,7 +188,7 @@ function PostEditor({ projectId, post, total, others, canEdit, onClose, onChange
             {post.kind === "REEL" && post.driveLink && <a href={post.driveLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent-2 hover:underline"><ExternalLink className="h-3 w-3" /> Open Drive</a>}
           </div>
           <Field label="Goes live on" hint="Shown to the client on their calendar."><Input type="date" disabled={!canEdit} value={publishAt} onChange={(e) => setPublishAt(e.target.value)} /></Field>
-          <Field label="Caption"><Textarea disabled={!canEdit} value={caption} onChange={(e) => setCaption(e.target.value)} className="min-h-[90px]" /></Field>
+          <Field label="Caption"><Textarea disabled={!canEdit} value={caption} onChange={(e) => setCaption(e.target.value)} dir="auto" className="bidi-lines min-h-[90px]" /></Field>
           {post.publishAt && <p className="text-[11px] text-muted">Planned for {fmtDate(post.publishAt, { weekday: "short", day: "numeric", month: "short" })}</p>}
         </div>
       </div>

@@ -257,3 +257,7 @@ body {
 }
 .showreel-scroll { scrollbar-width: none; -ms-overflow-style: none; }
 .showreel-scroll::-webkit-scrollbar { display: none; }
+
+/* Mixed Arabic / English text (captions): every line takes the direction of its own first letter and aligns to
+   that side — Arabic lines from the right, English lines from the left — like an Instagram caption. */
+.bidi-lines { unicode-bidi: plaintext; text-align: start; }

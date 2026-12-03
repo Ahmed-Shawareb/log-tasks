@@ -223,7 +223,7 @@ function PostViewer({ post, onClose }: { post: FeedPost | null; onClose: () => v
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1">{post.media.map((m, k) => <span key={m} className={cn("h-1.5 w-1.5 rounded-full", k === i ? "bg-white" : "bg-white/45")} />)}</div>
         </>}
       </div>
-      {post.caption && <p className="mx-auto mt-4 max-w-sm whitespace-pre-wrap text-sm text-fg-2">{post.caption}</p>}
+      {post.caption && <p dir="auto" className="bidi-lines mx-auto mt-4 max-w-sm whitespace-pre-wrap text-sm text-fg-2">{post.caption}</p>}
     </Modal>
   );
 }
