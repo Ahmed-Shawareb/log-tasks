@@ -1,4 +1,5 @@
 "use client";
+import { shrinkImage } from "@/lib/image";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -368,7 +369,7 @@ function Overview({ task, refresh, onAddSubtask }: { task: TaskFull; refresh: ()
               <input type="file" hidden onChange={async (e) => {
                 const f = e.target.files?.[0]; if (!f) return;
                 setUploading(true);
-                const form = new FormData(); form.append("file", f);
+                const form = new FormData(); form.append("file", await shrinkImage(f));
                 try { await api(`/api/tasks/${task.id}/attachments`, { form }); toast.success("File uploaded"); refresh(); } catch (err) { toast.error(err instanceof Error ? err.message : "Upload failed"); }
                 setUploading(false); e.target.value = "";
               }} />

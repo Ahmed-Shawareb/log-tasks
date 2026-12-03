@@ -20,6 +20,7 @@ export async function api<T = unknown>(url: string, opts: { method?: string; bod
   }
   const isJson = res.headers.get("content-type")?.includes("application/json");
   const data = isJson ? await res.json() : null;
+  if (res.status === 413) throw new ApiError(413, "That file is too large to upload (the limit is about 4 MB). Share big files, like videos, as a link instead.", "TOO_LARGE");
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.code, data?.details);
   return data as T;
 }

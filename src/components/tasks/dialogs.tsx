@@ -1,4 +1,5 @@
 "use client";
+import { shrinkImage } from "@/lib/image";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { AlertOctagon, ArrowRightLeft, CalendarCheck2, CheckCircle2, Link2, Paperclip, Plus, RotateCcw, Send, Trash2, Upload, X } from "lucide-react";
@@ -125,7 +126,7 @@ export function SubmitDialog({ task, open, onClose, onDone, openChecklist }: { t
     setUploading(true);
     for (const f of Array.from(list)) {
       const form = new FormData();
-      form.append("file", f);
+      form.append("file", await shrinkImage(f));
       try {
         const att = await api<{ id: string; fileName: string }>(`/api/tasks/${task.id}/attachments`, { form });
         setFiles((x) => [...x, att]);

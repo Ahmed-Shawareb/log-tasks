@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Download, ExternalLink, ImagePlus, LayoutGrid, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, fmtDate } from "@/lib/client";
+import { shrinkImage } from "@/lib/image";
 import { cn } from "@/lib/utils";
 import { useFetch } from "./forms";
 import { Button, Card, CardHeader, Field, Input, Modal, Progress, Select, Skeleton, Textarea } from "./ui";
@@ -79,7 +80,7 @@ function PostEditor({ projectId, post, total, others, canEdit, onClose, onChange
     setUploading(true);
     try {
       for (const f of Array.from(files).slice(0, post.kind === "CAROUSEL" ? 10 : 1)) {
-        const form = new FormData(); form.append("file", f);
+        const form = new FormData(); form.append("file", await shrinkImage(f));
         await api(`${base}/images`, { form });
       }
       onChanged();
