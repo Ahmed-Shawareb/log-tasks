@@ -18,9 +18,8 @@ export type ClientInput = {
 
 export function ClientFormModal({ open, onClose, onSaved, client }: { open: boolean; onClose: () => void; onSaved: () => void; client?: ClientInput | null }) {
   const { isAdmin, user } = useApp();
-  // New client: LOG client, or a personal client that only its owner (and people given its tasks) can see.
-  const [personal, setPersonal] = useState(false);
-  const isPersonal = client?.id ? !!client.privateOwnerId : personal;
+  // Personal clients are retired: every client is a LOG client (an old one may still carry the flag until it is moved).
+  const isPersonal = !!client?.privateOwnerId;
   const [ams, setAms] = useState<Person[]>([]);
   const [busy, setBusy] = useState(false);
   const blank: ClientInput = { name: "", contactName: "", contactEmail: "", contactPhone: "", industry: "", notes: "", status: "ACTIVE", accountManagerId: "" };
@@ -31,7 +30,6 @@ export function ClientFormModal({ open, onClose, onSaved, client }: { open: bool
   useEffect(() => {
     if (!open) return;
     setF(client ? { ...client } : blank);
-    setPersonal(false);
     setHad(client?.id ? undefined : null);
     setLogin({ email: "", password: client?.id ? "" : suggestPassword() });
     if (client?.id && isAdmin) {
@@ -53,7 +51,6 @@ export function ClientFormModal({ open, onClose, onSaved, client }: { open: bool
       industry: f.industry || null, notes: f.notes || null, status: f.status,
     };
     if (isAdmin && !isPersonal) body.accountManagerId = f.accountManagerId || null;
-    if (!client?.id && personal) body.personal = true;
     try {
       const id = client?.id ?? (await api<{ id: string }>("/api/clients", { body })).id;
       if (client?.id) await api(`/api/clients/${client.id}`, { method: "PATCH", body });
@@ -76,25 +73,6 @@ export function ClientFormModal({ open, onClose, onSaved, client }: { open: bool
     <Modal open={open} onClose={onClose} size="lg" title={client?.id ? "Edit client" : "New client"}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form="client-form" loading={busy}>Save</Button></>}>
       <form id="client-form" onSubmit={save} className="grid gap-4 md:grid-cols-2">
-        {user.canOwnPrivateClients && !client?.id && (
-          <Field label="Who is this client for?" className="md:col-span-2">
-            <div className="grid gap-2 sm:grid-cols-2">
-              {([[false, "LOG client", "The agency's client: the team and the admins can work on it"], [true, "Personal client", "Yours only: nobody else sees it, not even the other admins"]] as const).map(([v, label, hint]) => (
-                <button key={label} type="button" onClick={() => setPersonal(v)}
-                  className={cn("rounded-xl border px-3 py-2.5 text-left transition", personal === v ? "border-[var(--accent)] bg-accent-soft" : "border-line hover:border-line-strong")}>
-                  <div className="flex items-center gap-1.5 text-sm font-semibold text-fg">{v && <Lock className="h-3.5 w-3.5" />}{label}</div>
-                  <div className="text-[11px] text-muted">{hint}</div>
-                </button>
-              ))}
-            </div>
-          </Field>
-        )}
-        {isPersonal && (
-          <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-fg-2 md:col-span-2">
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-            Personal client: only you see it and its projects. Anyone you give a task to sees just that task. Its client dashboard has no LOG branding.
-          </p>
-        )}
         <Field label="Client name" className="md:col-span-2"><Input required minLength={2} value={f.name} onChange={set("name")} /></Field>
         <Field label="Contact person"><Input value={f.contactName ?? ""} onChange={set("contactName")} /></Field>
         <Field label="Industry"><Input value={f.industry ?? ""} onChange={set("industry")} placeholder="e.g. Food & Beverage" /></Field>
