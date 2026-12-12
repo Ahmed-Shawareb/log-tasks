@@ -11,6 +11,8 @@ import { toSessionUser } from "../auth";
 import {
   canManageTask, canReviewTask, canUseDepartment, isAccountManager, isAdmin, isDeptManager, isManager, managerDeptKey,
   canUseExternals, notPlan, privateProjectGuard, SHARED_DEPARTMENTS, taskScope, type SessionUser,
+  managersSelect,
+  managesProject,
 } from "../permissions";
 import { checkAvailability, lockPerson } from "./availability";
 import { zonedParts } from "@/lib/time";
@@ -24,7 +26,7 @@ const personSelect = { id: true, name: true, avatarColor: true, email: true, rol
 export const taskListInclude = {
   assignee: { select: personSelect },
   reviewer: { select: personSelect },
-  project: { select: { id: true, name: true, color: true, kind: true, accountManagerId: true, client: { select: { id: true, name: true } } } },
+  project: { select: { id: true, name: true, color: true, kind: true, accountManagerId: true, coManagers: { select: { id: true } }, client: { select: { id: true, name: true } } } },
   department: { select: { id: true, key: true, name: true, color: true } },
   type: { select: { id: true, name: true, unit: true, unitPlural: true, icon: true, color: true, stages: true } },
   parent: { select: { id: true, number: true, title: true } },
@@ -35,7 +37,7 @@ export type TaskListItem = Prisma.TaskGetPayload<{ include: typeof taskListInclu
 
 const permInclude = {
   department: { select: { key: true } },
-  project: { select: { accountManagerId: true } },
+  project: { select: managersSelect },
 } satisfies Prisma.TaskInclude;
 
 async function loadForActor(tx: Tx | typeof db, actor: SessionUser, id: string) {
@@ -181,7 +183,7 @@ export async function getTaskDetail(actor: SessionUser, idOrNumber: string) {
     include: {
       ...taskListInclude,
       creator: { select: personSelect },
-      project: { select: { id: true, name: true, color: true, kind: true, accountManagerId: true, client: { select: { id: true, name: true } } } },
+      project: { select: { id: true, name: true, color: true, kind: true, accountManagerId: true, coManagers: { select: { id: true } }, client: { select: { id: true, name: true } } } },
       children: { where: { archivedAt: null }, include: { assignee: { select: personSelect } }, orderBy: { number: "asc" } },
       dependencies: { include: { dependsOn: { select: { id: true, number: true, title: true, status: true, dueAt: true } } } },
       dependents: { include: { task: { select: { id: true, number: true, title: true, status: true } } } },
@@ -397,11 +399,11 @@ export async function createTask(actor: SessionUser, raw: unknown) {
     // Private work stays private: a task inherits its project's (or parent's) owner.
     let privateOwnerId = parent?.privateOwnerId ?? null;
     if (projectId) {
-      const project = await tx.project.findFirst({ where: { AND: [{ id: projectId }, parent ? {} : privateProjectGuard(actor)] } });
+      const project = await tx.project.findFirst({ where: { AND: [{ id: projectId }, parent ? {} : privateProjectGuard(actor)] }, include: { coManagers: { select: { id: true } } } });
       if (!project) throw invalid("Project does not exist.");
       if (parent && (project.privateOwnerId ?? null) !== (parent.privateOwnerId ?? null)) throw invalid("A subtask must stay in the same client as its task.");
       privateOwnerId = project.privateOwnerId ?? privateOwnerId;
-      if (isAccountManager(actor) && project.accountManagerId !== actor.id && !parent) throw forbidden("You can only create work in projects you manage.");
+      if (isAccountManager(actor) && !managesProject(actor, project) && !parent) throw forbidden("You can only create work in projects you manage.");
     }
 
     const type = input.typeId ? await tx.taskType.findUnique({ where: { id: input.typeId } }) : null;
@@ -650,10 +652,10 @@ export async function updateTask(actor: SessionUser, id: string, raw: unknown) {
     }
     if (input.projectId !== undefined && input.projectId !== task.projectId) {
       if (input.projectId) {
-        const p = await tx.project.findFirst({ where: { AND: [{ id: input.projectId }, privateProjectGuard(actor)] } });
+        const p = await tx.project.findFirst({ where: { AND: [{ id: input.projectId }, privateProjectGuard(actor)] }, include: { coManagers: { select: { id: true } } } });
         if (!p) throw invalid("Project does not exist.");
         if ((p.privateOwnerId ?? null) !== (task.privateOwnerId ?? null)) throw invalid("Private work and LOG work can't be mixed: this task can't move to that project.");
-        if (isAccountManager(actor) && p.accountManagerId !== actor.id) throw forbidden("You can only move work into projects you manage.");
+        if (isAccountManager(actor) && !managesProject(actor, p)) throw forbidden("You can only move work into projects you manage.");
       }
       set("projectId", input.projectId);
     }

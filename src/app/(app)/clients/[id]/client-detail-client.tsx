@@ -17,7 +17,7 @@ import { ProjectFormModal } from "../../projects/project-form";
 import { PROJECT_STATUS_COLOR } from "../../projects/projects-client";
 
 type Detail = Omit<ClientRow, "projects" | "_count"> & {
-  projects: { id: string; name: string; status: string; kind: string; targetDate: string | null; color: string; accountManager: { name: string } | null; _count: { tasks: number } }[];
+  projects: { id: string; name: string; status: string; kind: string; targetDate: string | null; color: string; accountManager: { name: string } | null; coManagers?: { name: string }[]; _count: { tasks: number } }[];
   portalLogin: PortalLogin;
 };
 
@@ -53,7 +53,7 @@ export function ClientDetailClient({ id }: { id: string }) {
             {c.contactPhone && <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-muted" />{c.contactPhone}</div>}
             {c.accountManager && <div className="flex items-center gap-2 pt-2 text-xs text-muted">Main account manager <Avatar name={c.accountManager.name} color={c.accountManager.avatarColor} size={20} /><span className="text-fg-2">{c.accountManager.name}</span></div>}
             {(() => {
-              const ams = [...new Set(c.projects.map((p) => p.accountManager?.name).filter(Boolean))];
+              const ams = [...new Set(c.projects.flatMap((p) => [p.accountManager?.name, ...(p.coManagers ?? []).map((m) => m.name)]).filter(Boolean))];
               return ams.length > 0 && <div className="text-xs text-muted">Working on projects: <span className="text-fg-2">{ams.join(", ")}</span></div>;
             })()}
           </div>
@@ -72,7 +72,7 @@ export function ClientDetailClient({ id }: { id: string }) {
                 <li key={p.id}>
                   <Link href={`/projects/${p.id}`} className="flex items-center gap-3 px-5 py-3 text-sm hover:bg-panel-hover">
                     <span className="h-8 w-1 rounded-full" style={{ background: p.color }} />
-                    <span className="min-w-0 flex-1"><span className="block truncate text-fg">{p.name}</span><span className="text-[11px] text-muted">{p.kind === "SOCIAL_MEDIA" ? "Social media · " : ""}{p._count.tasks} tasks{p.accountManager ? ` · ${p.accountManager.name}` : ""}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-fg">{p.name}</span><span className="text-[11px] text-muted">{p.kind === "SOCIAL_MEDIA" ? "Social media · " : ""}{p._count.tasks} tasks{p.accountManager ? ` · ${[p.accountManager.name, ...(p.coManagers ?? []).map((m) => m.name)].join(", ")}` : ""}</span></span>
                     <span className="text-xs text-muted">{fmtDate(p.targetDate)}</span>
                     <Badge color={PROJECT_STATUS_COLOR[p.status]} dot>{humanize(p.status)}</Badge>
                   </Link>

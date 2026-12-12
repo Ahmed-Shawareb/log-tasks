@@ -13,6 +13,7 @@ import { ProjectFormModal } from "./project-form";
 type Project = {
   id: string; name: string; color: string; status: string; priority: string; targetDate: string | null; startDate: string | null;
   client: { id: string; name: string }; accountManager: { id: string; name: string; avatarColor: string } | null;
+  coManagers?: { id: string; name: string; avatarColor: string }[];
   taskTotal: number; taskDone: number; progress: number;
 };
 
@@ -79,7 +80,10 @@ export function ProjectsClient() {
                   <div className="mt-4 flex items-center gap-3 text-xs text-muted">
                     <PriorityBadge priority={p.priority} />
                     {p.targetDate && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> {fmtDate(p.targetDate)}</span>}
-                    {p.accountManager && <span className="ml-auto inline-flex items-center gap-1.5"><Avatar name={p.accountManager.name} color={p.accountManager.avatarColor} size={20} />{p.accountManager.name}</span>}
+                    {p.accountManager && <span className="ml-auto inline-flex items-center gap-1.5">
+                      <span className="flex -space-x-1.5">{[p.accountManager, ...(p.coManagers ?? [])].map((m) => <Avatar key={m.id} name={m.name} color={m.avatarColor} size={20} />)}</span>
+                      {p.accountManager.name}{p.coManagers?.length ? ` +${p.coManagers.length}` : ""}
+                    </span>}
                   </div>
                 </Card>
               </Link>

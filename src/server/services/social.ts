@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { forbidden, invalid, notFound } from "../errors";
 import { activity } from "../audit";
-import { isAdmin, isSocialSpecialist, projectScope, type SessionUser } from "../permissions";
+import { isAdmin, isSocialSpecialist, managersSelect, managesProject, projectScope, type ProjectManagers, type SessionUser } from "../permissions";
 import { MAX_UPLOAD_BYTES, deleteObject, getObject, putObject, sniffOk } from "./files";
 
 // Social media projects: a feed grid (like an Instagram / TikTok profile) with one square per planned post.
@@ -38,7 +38,7 @@ const workingOn = (actor: SessionUser, projectId: string) =>
   db.task.count({ where: { projectId, assigneeId: actor.id, archivedAt: null, status: { notIn: ["APPROVED", "CANCELLED"] } } }).then((n) => n > 0);
 
 async function projectFor(actor: SessionUser, projectId: string) {
-  const sel = { id: true, kind: true, accountManagerId: true, name: true } as const;
+  const sel = { id: true, kind: true, name: true, ...managersSelect } as const;
   let p = await db.project.findFirst({ where: { AND: [{ id: projectId }, projectScope(actor)] }, select: sel });
   let assigned = false;
   if (!p && (await workingOn(actor, projectId))) { p = await db.project.findUnique({ where: { id: projectId }, select: sel }); assigned = true; }
@@ -48,8 +48,8 @@ async function projectFor(actor: SessionUser, projectId: string) {
 }
 
 // The social media specialist publishes the posts, so they can also fill in links and dates.
-const canEditFeed = (actor: SessionUser, p: { accountManagerId: string | null; assigned?: boolean }) =>
-  isAdmin(actor) || isSocialSpecialist(actor) || p.accountManagerId === actor.id || !!p.assigned;
+const canEditFeed = (actor: SessionUser, p: ProjectManagers & { assigned?: boolean }) =>
+  isAdmin(actor) || isSocialSpecialist(actor) || managesProject(actor, p) || !!p.assigned;
 
 export async function getFeed(actor: SessionUser, projectId: string) {
   const p = await projectFor(actor, projectId);

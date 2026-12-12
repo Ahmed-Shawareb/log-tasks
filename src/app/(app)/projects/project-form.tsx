@@ -12,6 +12,8 @@ export type ProjectInput = {
   id?: string; name: string; clientId: string; description: string | null; requirements: string | null; notes: string | null;
   accountManagerId: string | null; status: string; priority: string; color: string; startDate: string | null; targetDate: string | null;
   kind?: "STANDARD" | "SOCIAL_MEDIA"; postCount?: number | null;
+  /** The project's other account managers (as loaded), and the ids being edited. */
+  coManagers?: { id: string }[]; coManagerIds?: string[];
 };
 
 const day = (d: string | null | undefined) => (d ? d.slice(0, 10) : "");
@@ -23,12 +25,12 @@ export function ProjectFormModal({ open, onClose, onSaved, project, defaultClien
   const [clients, setClients] = useState<{ id: string; name: string; privateOwnerId?: string | null }[]>([]);
   const [ams, setAms] = useState<Person[]>([]);
   const [busy, setBusy] = useState(false);
-  const empty: ProjectInput = { name: "", clientId: defaultClientId ?? "", description: "", requirements: "", notes: "", accountManagerId: isAdmin ? "" : user.id, status: "PLANNING", priority: "MEDIUM", color: "#8b5cf6", startDate: "", targetDate: "", kind: "STANDARD", postCount: 9 };
+  const empty: ProjectInput = { name: "", clientId: defaultClientId ?? "", description: "", requirements: "", notes: "", accountManagerId: isAdmin ? "" : user.id, status: "PLANNING", priority: "MEDIUM", color: "#8b5cf6", startDate: "", targetDate: "", kind: "STANDARD", postCount: 9, coManagerIds: [] };
   const [f, setF] = useState<ProjectInput>(empty);
 
   useEffect(() => {
     if (!open) return;
-    setF(project ? { ...project, startDate: day(project.startDate), targetDate: day(project.targetDate) } : empty);
+    setF(project ? { ...project, startDate: day(project.startDate), targetDate: day(project.targetDate), coManagerIds: project.coManagers?.map((m) => m.id) ?? [] } : empty);
     api<{ id: string; name: string; privateOwnerId?: string | null }[]>("/api/clients").then(setClients).catch(() => {});
     if (isAdmin) api<Person[]>("/api/users").then((u) => setAms(u.filter((p) => p.role === "ACCOUNT_MANAGER" || p.role === "ADMIN"))).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -45,7 +47,10 @@ export function ProjectFormModal({ open, onClose, onSaved, project, defaultClien
       kind: f.kind ?? "STANDARD", ...(f.kind === "SOCIAL_MEDIA" ? { postCount: Number(f.postCount) || null } : {}),
     };
     const personal = !!clients.find((c) => c.id === f.clientId)?.privateOwnerId;
-    if (isAdmin && !personal) body.accountManagerId = f.accountManagerId || null;
+    if (isAdmin && !personal) {
+      body.accountManagerId = f.accountManagerId || null;
+      body.coManagerIds = (f.coManagerIds ?? []).filter((id) => id !== f.accountManagerId);
+    }
     try {
       const p = project?.id
         ? await api<{ id: string }>(`/api/projects/${project.id}`, { method: "PATCH", body })
@@ -97,6 +102,22 @@ export function ProjectFormModal({ open, onClose, onSaved, project, defaultClien
             </Select>
           </Field>
         ) : <Field label="Account manager"><Input disabled value={user.name} /></Field>}
+        {isAdmin && !clients.find((c) => c.id === f.clientId)?.privateOwnerId && (
+          <Field label="Other account managers" className="md:col-span-2" hint="Optional. They see and manage this project exactly like the main account manager.">
+            <div className="flex flex-wrap gap-2">
+              {ams.filter((a) => a.id !== f.accountManagerId).map((a) => {
+                const on = (f.coManagerIds ?? []).includes(a.id);
+                return (
+                  <button key={a.id} type="button" aria-pressed={on}
+                    onClick={() => setF((x) => ({ ...x, coManagerIds: on ? (x.coManagerIds ?? []).filter((i) => i !== a.id) : [...(x.coManagerIds ?? []), a.id] }))}
+                    className={`rounded-full border px-3 py-1 text-xs transition ${on ? "border-[var(--accent)] bg-accent-soft text-fg" : "border-line text-muted hover:text-fg"}`}>
+                    {on ? "✓ " : "+ "}{a.name}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+        )}
         <Field label="Status"><Select value={f.status} onChange={set("status")}>{PROJECT_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select></Field>
         <Field label="Priority"><Select value={f.priority} onChange={set("priority")}>{PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_META[p].label}</option>)}</Select></Field>
         <Field label="Start date"><Input type="date" value={f.startDate ?? ""} onChange={set("startDate")} /></Field>

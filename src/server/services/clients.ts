@@ -7,7 +7,7 @@ import { audit, activity, notify } from "../audit";
 import { isWorkerRole } from "@/lib/constants";
 import { MAX_POSTS, syncPostSlots } from "./social";
 import { deleteObject } from "./files";
-import { clientScope, isAccountManager, isAdmin, notPlan, projectScope, taskScope, type SessionUser } from "../permissions";
+import { clientScope, isAccountManager, isAdmin, managesProject, notPlan, projectScope, taskScope, type SessionUser } from "../permissions";
 
 const canEditClients = (u: SessionUser) => isAdmin(u) || isAccountManager(u);
 
@@ -18,6 +18,15 @@ async function assertAccountManager(id: string | null | undefined) {
     throw invalid("Account manager must be an active Account Manager.");
   }
 }
+
+/** The other account managers of a project: active account managers, without the main one, no repeats. */
+async function cleanCoManagers(ids: string[] | undefined, mainId: string | null | undefined) {
+  if (ids === undefined) return undefined;
+  const unique = [...new Set(ids)].filter((id) => id && id !== mainId);
+  for (const id of unique) await assertAccountManager(id);
+  return unique;
+}
+const amPerson = { select: { id: true, name: true, avatarColor: true } } as const;
 
 // ───────────────────────────── clients ─────────────────────────────
 
@@ -55,7 +64,7 @@ export async function getClient(actor: SessionUser, id: string) {
     where: { AND: [{ id }, clientScope(actor)] },
     include: {
       accountManager: { select: { id: true, name: true, avatarColor: true } },
-      projects: { where: projectScope(actor), include: { accountManager: { select: { id: true, name: true } }, _count: { select: { tasks: true } } }, orderBy: { createdAt: "desc" } },
+      projects: { where: projectScope(actor), include: { accountManager: { select: { id: true, name: true } }, coManagers: { select: { id: true, name: true } }, _count: { select: { tasks: true } } }, orderBy: { createdAt: "desc" } },
     },
   });
   if (!c) throw notFound("Client");
@@ -101,6 +110,8 @@ export const projectSchema = z.object({
   requirements: z.string().max(50_000).nullable().optional(),
   notes: z.string().max(20_000).nullable().optional(),
   accountManagerId: z.string().nullable().optional(),
+  /** More account managers on the project, besides the main one (administrators choose them). */
+  coManagerIds: z.array(z.string()).max(10).optional(),
   status: z.enum(["PLANNING", "ACTIVE", "ON_HOLD", "COMPLETED", "ARCHIVED"]).optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -125,7 +136,8 @@ export async function listProjects(actor: SessionUser, opts: { q?: string; statu
     },
     include: {
       client: { select: { id: true, name: true } },
-      accountManager: { select: { id: true, name: true, avatarColor: true } },
+      accountManager: amPerson,
+      coManagers: amPerson,
     },
     orderBy: [{ status: "asc" }, { targetDate: { sort: "asc", nulls: "last" } }],
   });
@@ -146,7 +158,7 @@ export async function listProjects(actor: SessionUser, opts: { q?: string; statu
 export async function getProject(actor: SessionUser, id: string) {
   const p = await db.project.findFirst({
     where: { AND: [{ id }, projectScope(actor)] },
-    include: { client: true, accountManager: { select: { id: true, name: true, avatarColor: true, email: true } } },
+    include: { client: true, accountManager: { select: { id: true, name: true, avatarColor: true, email: true } }, coManagers: { select: { id: true, name: true, avatarColor: true, email: true } } },
   });
   if (!p) throw notFound("Project");
   // Employees never see raw client contact info.
@@ -164,41 +176,55 @@ export async function createProject(actor: SessionUser, raw: unknown) {
   // Every project of a personal client is private to the same owner, who is also its account manager.
   const amId = client.privateOwnerId ?? (isAccountManager(actor) ? actor.id : (input.accountManagerId ?? client.accountManagerId));
   await assertAccountManager(amId);
+  const { coManagerIds, ...fields } = input;
+  if (coManagerIds?.length && !isAdmin(actor)) throw forbidden("Only administrators can add account managers to a project.");
+  const coIds = client.privateOwnerId ? [] : (await cleanCoManagers(coManagerIds, amId)) ?? [];
   const start = d(input.startDate), target = d(input.targetDate);
   if (start && target && target < start) throw invalid("Target date cannot be before the start date.");
   if (input.kind === "SOCIAL_MEDIA" && !input.postCount) throw invalid("How many posts? A social media project needs the number of posts.");
   const postCount = input.kind === "SOCIAL_MEDIA" ? input.postCount! : null;
   const p = await db.$transaction(async (tx) => {
     const created = await tx.project.create({
-      data: { ...input, postCount, accountManagerId: amId ?? null, privateOwnerId: client.privateOwnerId, startDate: start ?? null, targetDate: target ?? null },
+      data: {
+        ...fields, postCount, accountManagerId: amId ?? null, privateOwnerId: client.privateOwnerId, startDate: start ?? null, targetDate: target ?? null,
+        coManagers: { connect: coIds.map((id) => ({ id })) },
+      },
     });
     if (postCount) await syncPostSlots(tx, created.id, postCount);
     return created;
   });
   await activity(db, actor.id, "project.created", { projectId: p.id }, { name: p.name });
-  if (amId) await notify(db, [amId], { type: "project.assigned", title: `New project: ${p.name}`, body: `${actor.name} made you account manager for ${client.name}.`, link: `/projects/${p.id}` }, actor.id);
-  await audit(actor, "project.create", "Project", p.id, { after: { name: p.name, clientId: p.clientId, accountManagerId: amId } });
+  const told = [amId, ...coIds].filter((x): x is string => !!x && x !== actor.id);
+  if (told.length) await notify(db, told, { type: "project.assigned", title: `New project: ${p.name}`, body: `${actor.name} made you account manager for ${client.name}.`, link: `/projects/${p.id}` }, actor.id);
+  await audit(actor, "project.create", "Project", p.id, { after: { name: p.name, clientId: p.clientId, accountManagerId: amId, coManagerIds: coIds } });
   return p;
 }
 
 export async function updateProject(actor: SessionUser, id: string, raw: unknown) {
-  const before = await db.project.findFirst({ where: { AND: [{ id }, projectScope(actor)] } });
+  const before = await db.project.findFirst({ where: { AND: [{ id }, projectScope(actor)] }, include: { coManagers: { select: { id: true } } } });
   if (!before) throw notFound("Project");
-  if (!isAdmin(actor) && !(isAccountManager(actor) && before.accountManagerId === actor.id)) throw forbidden();
-  const input = projectSchema.partial().parse(raw);
+  if (!isAdmin(actor) && !(isAccountManager(actor) && managesProject(actor, before))) throw forbidden();
+  const { coManagerIds, ...input } = projectSchema.partial().parse(raw);
+  const beforeCo = before.coManagers.map((m) => m.id);
+  const sameCo = coManagerIds === undefined || (new Set(coManagerIds).size === beforeCo.length && coManagerIds.every((x) => beforeCo.includes(x)));
+  if (!sameCo && !isAdmin(actor)) throw forbidden("Only administrators can change a project's account managers.");
+  if (!sameCo && before.privateOwnerId) throw invalid("A personal project stays with its owner.");
   if (input.accountManagerId !== undefined && input.accountManagerId !== before.accountManagerId && !isAdmin(actor)) {
     throw forbidden("Only administrators can change a project's account manager.");
   }
   if (before.privateOwnerId && input.accountManagerId !== undefined && input.accountManagerId !== before.privateOwnerId) throw invalid("A personal project stays with its owner.");
   if (input.clientId !== undefined && input.clientId !== before.clientId) throw invalid("A project can't move to another client.");
   await assertAccountManager(input.accountManagerId);
+  const mainId = input.accountManagerId !== undefined ? input.accountManagerId : before.accountManagerId;
+  // The main account manager is never also listed as an extra one.
+  const coIds = sameCo ? (beforeCo.includes(mainId ?? "") ? beforeCo.filter((x) => x !== mainId) : undefined) : await cleanCoManagers(coManagerIds, mainId);
   const kind = input.kind ?? before.kind;
   const postCount = kind === "SOCIAL_MEDIA" ? (input.postCount ?? before.postCount) : before.postCount;
   if (kind === "SOCIAL_MEDIA" && !postCount) throw invalid("How many posts? A social media project needs the number of posts.");
   const p = await db.$transaction(async (tx) => {
     const updated = await tx.project.update({
       where: { id },
-      data: { ...input, postCount, startDate: d(input.startDate), targetDate: d(input.targetDate) },
+      data: { ...input, postCount, startDate: d(input.startDate), targetDate: d(input.targetDate), ...(coIds ? { coManagers: { set: coIds.map((x) => ({ id: x })) } } : {}) },
     });
     if (kind === "SOCIAL_MEDIA") await syncPostSlots(tx, id, postCount!);
     return updated;
@@ -206,7 +232,9 @@ export async function updateProject(actor: SessionUser, id: string, raw: unknown
   if (input.accountManagerId && input.accountManagerId !== before.accountManagerId) {
     await notify(db, [input.accountManagerId], { type: "project.assigned", title: `You now manage ${p.name}`, link: `/projects/${p.id}` }, actor.id);
   }
-  await audit(actor, input.status === "ARCHIVED" ? "project.archive" : "project.update", "Project", id, { before, after: input });
+  const added = (coIds ?? []).filter((x) => !beforeCo.includes(x) && x !== actor.id);
+  if (added.length) await notify(db, added, { type: "project.assigned", title: `You now manage ${p.name}`, body: `${actor.name} added you as an account manager.`, link: `/projects/${p.id}` }, actor.id);
+  await audit(actor, input.status === "ARCHIVED" ? "project.archive" : "project.update", "Project", id, { before, after: { ...input, ...(coIds ? { coManagerIds: coIds } : {}) } });
   return p;
 }
 

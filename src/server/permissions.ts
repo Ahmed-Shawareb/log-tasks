@@ -46,6 +46,15 @@ export const privateTaskGuard = (u: SessionUser): Prisma.TaskWhereInput => ({
 export const privateProjectGuard = (u: SessionUser): Prisma.ProjectWhereInput => ({ OR: [{ privateOwnerId: null }, { privateOwnerId: u.id }] });
 export const privateClientGuard = (u: SessionUser): Prisma.ClientWhereInput => ({ OR: [{ privateOwnerId: null }, { privateOwnerId: u.id }] });
 
+// ── Account managers of a project ──
+// A project has a main account manager and may have more (co-managers); every one of them manages it fully.
+export const managedBy = (userId: string): Prisma.ProjectWhereInput => ({ OR: [{ accountManagerId: userId }, { coManagers: { some: { id: userId } } }] });
+export type ProjectManagers = { accountManagerId: string | null; coManagers?: { id: string }[] | null };
+export const managesProject = (u: SessionUser, p: ProjectManagers | null | undefined) =>
+  !!p && (p.accountManagerId === u.id || !!p.coManagers?.some((m) => m.id === u.id));
+/** Select this with a project wherever `managesProject` is checked. */
+export const managersSelect = { accountManagerId: true, coManagers: { select: { id: true } } } as const;
+
 /** Prisma filter for the tasks a user may see. Every task query must be AND-ed with this. */
 export function taskScope(u: SessionUser): Prisma.TaskWhereInput {
   const base = baseTaskScope(u);
@@ -58,7 +67,7 @@ function baseTaskScope(u: SessionUser): Prisma.TaskWhereInput {
   if (isAccountManager(u)) {
     // Also the parts their managers split further (two levels down the chain they started).
     const involved: Prisma.TaskWhereInput = { OR: [{ assigneeId: u.id }, { creatorId: u.id }] };
-    return { OR: [...mine, { project: { accountManagerId: u.id } }, { parent: involved }, { parent: { parent: involved } }] };
+    return { OR: [...mine, { project: managedBy(u.id) }, { parent: involved }, { parent: { parent: involved } }] };
   }
   if (isDeptManager(u)) {
     return { OR: [...mine, { department: { key: managerDeptKey(u)! } }] };
@@ -74,7 +83,7 @@ export function projectScope(u: SessionUser): Prisma.ProjectWhereInput {
 
 function baseProjectScope(u: SessionUser): Prisma.ProjectWhereInput {
   if (isAdmin(u)) return {};
-  if (isAccountManager(u)) return { accountManagerId: u.id };
+  if (isAccountManager(u)) return managedBy(u.id);
   if (isExternal(u)) return { id: "__none__" }; // externals open no project pages (a social media task's grid is reached through the task)
   if (isSocialSpecialist(u)) return { OR: [{ kind: "SOCIAL_MEDIA" }, { tasks: { some: { AND: [{ assigneeId: u.id }, { archivedAt: null }] } } }] };
   // Managers / employees see projects they have visible work in.
@@ -87,7 +96,7 @@ export function clientScope(u: SessionUser): Prisma.ClientWhereInput {
 
 function baseClientScope(u: SessionUser): Prisma.ClientWhereInput {
   if (isAdmin(u)) return {};
-  if (isAccountManager(u)) return { OR: [{ accountManagerId: u.id }, { projects: { some: { accountManagerId: u.id } } }] };
+  if (isAccountManager(u)) return { OR: [{ accountManagerId: u.id }, { projects: { some: managedBy(u.id) } }] };
   if (isDeptManager(u)) return { projects: { some: projectScope(u) } };
   return { id: "__none__" }; // employees never browse client records
 }
@@ -126,13 +135,13 @@ type TaskForPerm = {
   assigneeId: string | null;
   reviewerId: string | null;
   department?: { key: string } | null;
-  project?: { accountManagerId: string | null } | null;
+  project?: ProjectManagers | null;
 };
 
 /** May change ownership, dates, priority, structure. */
 export function canManageTask(u: SessionUser, t: TaskForPerm) {
   if (isAdmin(u)) return true;
-  if (isAccountManager(u)) return t.project?.accountManagerId === u.id || t.creatorId === u.id;
+  if (isAccountManager(u)) return managesProject(u, t.project) || t.creatorId === u.id;
   if (isDeptManager(u)) return t.department?.key === managerDeptKey(u) || t.creatorId === u.id;
   return false;
 }

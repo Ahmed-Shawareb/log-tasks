@@ -22,6 +22,7 @@ type Project = ProjectInput & {
   privateOwnerId: string | null;
   id: string; client: { id: string; name: string; contactName: string | null; contactEmail: string | null };
   accountManager: { id: string; name: string; avatarColor: string; email: string } | null;
+  coManagers: { id: string; name: string; avatarColor: string; email: string }[];
 };
 
 export function ProjectDetailClient({ id }: { id: string }) {
@@ -31,7 +32,7 @@ export function ProjectDetailClient({ id }: { id: string }) {
   const router = useRouter();
   const project = useFetch<Project>(`/api/projects/${id}`);
   const tasks = useFetch<{ items: TaskItem[]; total: number }>(`/api/tasks?projectId=${id}&pageSize=300&sort=status&plans=1`, [dataVersion]);
-  const canEdit = user.role === "ADMIN" || (user.role === "ACCOUNT_MANAGER" && project.data?.accountManagerId === user.id);
+  const canEdit = user.role === "ADMIN" || (user.role === "ACCOUNT_MANAGER" && (project.data?.accountManagerId === user.id || !!project.data?.coManagers?.some((m) => m.id === user.id)));
 
   const stats = useMemo(() => {
     // Orders ("30 videos") are split into steps; only the steps count as tasks.
@@ -62,7 +63,9 @@ export function ProjectDetailClient({ id }: { id: string }) {
         title={p.name}
         subtitle={<span className="inline-flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> {fmtDate(p.startDate)} → {fmtDate(p.targetDate)}</span>
-          {p.accountManager && <span className="inline-flex items-center gap-1.5"><Avatar name={p.accountManager.name} color={p.accountManager.avatarColor} size={18} /> {p.accountManager.name}</span>}
+          {[p.accountManager, ...(p.coManagers ?? [])].filter((m): m is NonNullable<typeof m> => !!m).map((m) => (
+            <span key={m.id} className="inline-flex items-center gap-1.5"><Avatar name={m.name} color={m.avatarColor} size={18} /> {m.name}</span>
+          ))}
         </span>}
         actions={<>
           {canEdit ? (

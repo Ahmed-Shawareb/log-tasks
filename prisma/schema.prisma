@@ -114,6 +114,7 @@ model User {
   leaves          Leave[]              @relation("LeaveUser")
   managedClients  Client[]             @relation("ClientAccountManager")
   managedProjects Project[]            @relation("ProjectAccountManager")
+  coManagedProjects Project[]          @relation("ProjectCoManagers")
   createdTasks    Task[]               @relation("TaskCreator")
   assignedTasks   Task[]               @relation("TaskAssignee")
   reviewTasks     Task[]               @relation("TaskReviewer")
@@ -271,6 +272,8 @@ model Project {
   updatedAt        DateTime      @updatedAt
   client           Client        @relation(fields: [clientId], references: [id])
   accountManager   User?         @relation("ProjectAccountManager", fields: [accountManagerId], references: [id])
+  /// More account managers on the same project: they see and manage it exactly like the main one.
+  coManagers       User[]        @relation("ProjectCoManagers")
   tasks            Task[]
   posts            SocialPost[]
 

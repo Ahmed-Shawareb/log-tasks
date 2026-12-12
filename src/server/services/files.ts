@@ -5,7 +5,7 @@ import path from "node:path";
 import { db } from "@/lib/db";
 import { forbidden, invalid, notFound } from "../errors";
 import { activity } from "../audit";
-import { canManageTask, taskScope, type SessionUser } from "../permissions";
+import { canManageTask, managersSelect, taskScope, type SessionUser } from "../permissions";
 
 // Private storage: local ./storage (dev) or a private Supabase Storage bucket (hosted).
 // Files are never served from a public URL — every download goes through an authorised route.
@@ -87,7 +87,7 @@ export function sniffOk(mime: string, b: Buffer) {
 }
 
 export async function uploadAttachment(actor: SessionUser, taskId: string, file: File) {
-  const task = await db.task.findFirst({ where: { AND: [{ id: taskId }, taskScope(actor)] }, include: { department: { select: { key: true } }, project: { select: { accountManagerId: true } } } });
+  const task = await db.task.findFirst({ where: { AND: [{ id: taskId }, taskScope(actor)] }, include: { department: { select: { key: true } }, project: { select: managersSelect } } });
   if (!task) throw notFound("Task");
   if (task.assigneeId !== actor.id && !canManageTask(actor, task)) throw forbidden("Only the assignee or a manager can attach files.");
   if (!file || typeof file.arrayBuffer !== "function") throw invalid("No file received.");
@@ -115,7 +115,7 @@ export async function readAttachment(actor: SessionUser, id: string) {
 }
 
 export async function removeAttachment(actor: SessionUser, id: string) {
-  const att = await db.attachment.findUnique({ where: { id }, include: { task: { include: { department: { select: { key: true } }, project: { select: { accountManagerId: true } } } } } });
+  const att = await db.attachment.findUnique({ where: { id }, include: { task: { include: { department: { select: { key: true } }, project: { select: managersSelect } } } } });
   if (!att) throw notFound("File");
   if (att.submissionId) throw invalid("Files that are part of a submission are kept for the review history.");
   if (att.uploaderId !== actor.id && !canManageTask(actor, att.task)) throw forbidden();
