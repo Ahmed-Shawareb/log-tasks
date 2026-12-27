@@ -139,12 +139,12 @@ function Snow({ flakes, className }: { flakes: number; className?: string }) {
   return <canvas ref={ref} aria-hidden className={`pointer-events-none h-full w-full ${className ?? ""}`} />;
 }
 
-/** Santa crosses the top of the screen shortly after opening, then about every minute and a half. */
+/** Santa crosses the top of the screen shortly after opening, then again about 20 seconds after each pass. */
 function SantaFlight() {
   return (
     <div className="pointer-events-none fixed inset-0 z-[46] overflow-hidden" aria-hidden>
       <motion.div className="absolute left-0 top-[84px] w-[150px] md:w-[210px]" initial={{ x: "-230px" }} animate={{ x: ["-230px", "102vw"] }}
-        transition={{ duration: 17, ease: "linear", delay: 5, repeat: Infinity, repeatDelay: 75 }}>
+        transition={{ duration: 17, ease: "linear", delay: 3, repeat: Infinity, repeatDelay: 20 }}>
         <motion.div animate={{ y: [0, -14, 0, 10, 0], rotate: [-2, -5, 0, 3, -2] }} transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}>
           <SantaSleigh className="w-full drop-shadow-[0_6px_14px_rgba(0,0,0,.35)]" />
         </motion.div>
