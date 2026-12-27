@@ -15,6 +15,7 @@ import { LogLogo, LogMark } from "./logo";
 import { Avatar, Button } from "./ui";
 import { useApp } from "./app-context";
 import { CommandPalette } from "./command-palette";
+import { FestiveButton, SantaHat, StringLights } from "./festive/festive";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; roles?: string[]; notFor?: string[] };
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -72,7 +73,10 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   return (
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5" aria-label="Main">
       <Link href="/dashboard" className={cn("px-2", collapsed && "px-0 text-center")} onClick={onNavigate}>
-        {collapsed ? <LogMark className="mx-auto block" /> : <LogLogo />}
+        <span className="relative inline-block">
+          {collapsed ? <LogMark className="mx-auto block" /> : <LogLogo />}
+          <SantaHat />
+        </span>
       </Link>
       {NAV.map((s) => {
         const items = s.items.filter((i) => (!i.roles || i.roles.includes(user.role)) && !i.notFor?.includes(user.role));
@@ -223,6 +227,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-line bg-[color-mix(in_srgb,var(--bg)_55%,transparent)] backdrop-blur-xl">
+          <StringLights />
           <div className="flex h-16 items-center gap-2 px-4 md:px-6">
             <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></Button>
             <button onClick={() => setPaletteOpen(true)} className="group flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-panel px-3 text-sm text-muted transition hover:border-line-strong md:max-w-md">
@@ -241,6 +246,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   {theme === "dark" ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
                 </motion.span>
               </Button>
+              <FestiveButton />
               <Notifications />
               <div className="relative">
                 <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-xl p-1 pr-2 hover:bg-panel-hover" aria-label="Account menu">

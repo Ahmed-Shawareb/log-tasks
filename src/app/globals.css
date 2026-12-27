@@ -208,6 +208,12 @@ body {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
 
+/* ─────────────── Holiday season (src/components/festive) ─────────────── */
+@keyframes bulb { 0%, 100% { opacity: 1; filter: drop-shadow(0 0 5px currentColor); } 50% { opacity: 0.4; filter: none; } }
+@keyframes gallop { 0%, 100% { transform: rotate(-3deg) translateY(0); } 50% { transform: rotate(3deg) translateY(-3px); } }
+.festive-bulb { animation: bulb 2.4s ease-in-out infinite; }
+.festive-deer { transform-box: fill-box; transform-origin: center; animation: gallop 0.7s ease-in-out infinite; }
+
 /* ─────────────── FullCalendar skin ─────────────── */
 .fc {
   --fc-border-color: var(--line);
